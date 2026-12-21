@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recovery-Aware RL Fine-Tuning of Diffusion Policies — Akshit Shishodia</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+        onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}]});"></script>
+<link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+
+<header class="nav">
+  <div class="nav-inner">
+    <div class="nav-mark"><b>AKSHIT SHISHODIA</b> / ROBOTICS &amp; AI</div>
+    <nav class="nav-links">
+      <a href="../index.html#about">About</a>
+      <a href="../index.html#stack">Stack</a>
+      <a href="../index.html#projects">Projects</a>
+      <a href="../index.html#contact">Contact</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap" style="padding-top:40px;">
+  <a class="back-link" href="../index.html#projects">&larr; All projects</a>
+
+  <div class="case-head">
+    <h1>Recovery-Aware RL Fine-Tuning of Diffusion Policies</h1>
+  </div>
+  <p class="case-summary">
+    KL-anchored DPPO fine-tuning that teaches a pretrained Diffusion Policy to recover when the object is knocked out of place mid-grasp, without forgetting the nominal task.
+  </p>
+  <div class="chips" style="margin-top:16px;">
+    <span class="chip">Diffusion Policy</span>
+    <span class="chip">DPPO / PPO</span>
+    <span class="chip">PyTorch</span>
+    <span class="chip">robosuite</span>
+    <span class="chip">MuJoCo</span>
+  </div>
+  <div class="case-links">
+    <a href="https://github.com/Akshit0601/Recovery-Aware-Diffusion-Policy-Finetuning" target="_blank" rel="noopener">Repository &#8599;</a>
+    <a href="https://youtu.be/nd6dG48eIM4" target="_blank" rel="noopener">Video &#8599;</a>
+  </div>
+
+  <div class="video-frame">
+    <iframe src="https://www.youtube-nocookie.com/embed/nd6dG48eIM4"
+            title="Recovery-aware diffusion policy fine-tuning demo"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+  </div>
+
+  <div class="case-body">
+    <h3>What it is</h3>
+    <p>
+      A Diffusion Policy trained only on successful demonstrations breaks when execution leaves those demonstrations. On the Robomimic <code>Lift</code> task (Franka Panda, robosuite/MuJoCo), one push of the cube during the approach drops success from 100% to 76%, and the gripper usually stalls beside the cube. I inject <b>phase-conditioned object disturbances</b> (approach and pre-grasp) during online rollouts and fine-tune the policy with DPPO, anchored to the pretrained policy. I evaluate on disturbances <b>held out</b> from training.
+    </p>
+
+    <h3>Disturbance phases</h3>
+    <p>
+      Each disturbed episode gets one planar shift \((\Delta x,\Delta y)\) and yaw rotation \(\Delta\psi\) of the cube, triggered by the phase the arm is in:
+    </p>
+    <p>
+      <b>Approach.</b> The arm is moving toward the cube, detected when the arm command norm \(\|a_{\text{arm}}\|_2&gt;0.4\). The cube is moved 20 sim steps into this phase, so the policy has to re-target in mid-reach.
+    </p>
+    <p>
+      <b>Pre-grasp.</b> The gripper has arrived and starts closing, detected when the arm slows to \(\|a_{\text{arm}}\|_2\le0.4\) and the gripper command is closing. The cube is moved right at this point (5 steps later for held-out), so the policy must reopen, re-align and grasp again.
+    </p>
+    <p>
+      At injection, the cube's velocity is zeroed and the observation history is refreshed. Held-out ranges are wider and are sampled outside the training box:
+    </p>
+  </div>
+
+  <div class="table-wrap">
+    <table class="res-table">
+      <thead>
+        <tr><th>Phase</th><th>Set</th><th>&Delta;x (cm)</th><th>&Delta;y (cm)</th><th>&Delta;&psi;</th><th>Delay (steps)</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Approach</td><td>Train</td><td>&plusmn;4</td><td>&plusmn;4</td><td>&plusmn;45&deg;</td><td>20</td></tr>
+        <tr><td>Approach</td><td>Held-out</td><td>&plusmn;6</td><td>&plusmn;6</td><td>&plusmn;90&deg;</td><td>20</td></tr>
+        <tr class="sep"><td>Pre-grasp</td><td>Train</td><td>&plusmn;3</td><td>&plusmn;2</td><td>&plusmn;20&deg;</td><td>0</td></tr>
+        <tr><td>Pre-grasp</td><td>Held-out</td><td>&plusmn;5</td><td>&plusmn;3</td><td>&plusmn;35&deg;</td><td>5</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="case-body">
+
+    <h3>Objective</h3>
+    <p>Maximize return over a mixture of nominal and disturbed episodes while staying close to the pretrained policy \(\pi_{\theta_0}\):</p>
+    <div class="eq">$$\max_\theta\; \mathbb{E}_{\xi\sim\rho_{\text{mix}}}\,\mathbb{E}_{\tau\sim\pi_\theta,\mathcal{M}_\xi}\Big[\sum_t \gamma^t r_t\Big] \;-\; \beta\,\mathbb{E}_s\big[\mathrm{KL}(\pi_\theta\,\|\,\pi_{\theta_0})\big]$$</div>
+    <p>Each denoising step is Gaussian, so it has a tractable likelihood (the denoising chain is treated as an inner MDP):</p>
+    <div class="eq">$$\pi_\theta(a^{k-1}\mid a^k,k,s)=\mathcal{N}\big(\mu_\theta(a^k,k,s),\,\sigma_k^2 I\big)$$</div>
+    <p>Only the last ten of 100 denoising steps, \(\mathcal{K}_{\text{ft}}=\{1,\dots,10\}\), receive gradient. The diffusion-step embedding stays frozen.</p>
+
+    <h3>Losses</h3>
+    <p><b>Per-step ratio with a clipped actor loss.</b> Clipping each denoising step separately bounds the chain-level ratio by \((1+\varepsilon)^{10}\) and keeps updates local (\(\varepsilon=0.1\), \(\sigma_k\ge 0.1\)):</p>
+    <div class="eq">$$\rho_{t,k}=\exp\!\Big(\frac{\|a_t^{k-1}-\mu_{\theta_{\text{old}}}\|^2-\|a_t^{k-1}-\mu_\theta\|^2}{2\sigma_k^2}\Big)$$</div>
+    <div class="eq">$$L_{\text{actor}}=-\frac{1}{|\mathcal{B}|}\sum_{(t,k)\in\mathcal{B}}\min\!\Big(\rho_{t,k}A_t,\;\mathrm{clip}(\rho_{t,k},1-\varepsilon,1+\varepsilon)\,A_t\Big),\quad k\in\mathcal{K}_{\text{ft}}$$</div>
+    <p><b>Closed-form KL anchor.</b> Both policies share \(\sigma_k\), so the per-step KL to a frozen copy of \(\theta_0\) is exact. It is never clipped, so it keeps pulling toward the pretrained policy where the actor gradient vanishes:</p>
+    <div class="eq">$$L_{\text{KL}}=\frac{\|\mu_\theta-\mu_{\theta_0}\|^2}{2\sigma_k^2}$$</div>
+    <p><b>Total loss.</b> The critic uses GAE targets \(\hat R_t=A_t+V_{\phi_{\text{old}}}(s_t)\):</p>
+    <div class="eq">$$L_\pi=L_{\text{actor}}+\beta\,L_{\text{KL}}\;\;(\beta=0.01),\qquad L_V=\big(V_\phi(s_t)-\hat R_t\big)^2$$</div>
+
+    <h3>KL early stopping</h3>
+    <p>Each iteration runs up to \(E=10\) epochs over the rollout batch, but stops after the first epoch whose mean per-step KL from the rollout policy exceeds a target:</p>
+    <div class="eq">$$\textbf{if}\;\;\overline{\mathrm{KL}}\big(\pi_{\theta_{\text{old}}}\,\|\,\pi_\theta\big)>\mathrm{KL}_{\text{target}}\;\;\textbf{then break}$$</div>
+    <p>Together with the KL anchor, this keeps every update inside a small trust region. The mean KL per step was 0.003 (sparse run) and 0.006 (dense run), and nominal success stayed near 100% throughout training.</p>
+
+    <h3>Sparse vs. dense reward</h3>
+    <p><b>Sparse</b> uses only the success indicator. With \(\gamma&lt;1\), faster recoveries earn more return.</p>
+    <div class="eq">$$r_t=\mathbf{1}\{\text{lift success in chunk }t\}$$</div>
+    <p><b>Dense</b> adds <em>potential-based shaping</em>, which leaves the optimal policy unchanged. I chose the potential by replaying failed episodes: horizontal gripper&ndash;cube distance and gripper tilt separated stuck rollouts from recovering ones.</p>
+    <div class="eq">$$r_t=\mathbf{1}\{\text{success}\}+\gamma\,\Phi(s_{t+1})-\Phi(s_t),\qquad \Phi(s)=-w_{xy}\big\|p^{xy}_{\text{eef}}-p^{xy}_{\text{cube}}\big\|-w_{\text{tilt}}\big(1+\hat z_{\text{eef}}\!\cdot\!\hat z_{\text{world}}\big)$$</div>
+  </div>
+
+  <div class="table-wrap">
+    <table class="res-table">
+      <thead>
+        <tr><th></th><th>Pretrained</th><th>Sparse reward</th><th>Dense reward</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Nominal / disturbed episodes</td><td>&ndash;</td><td>40 / 60%</td><td>20 / 80%</td></tr>
+        <tr><td>Approach : pre-grasp</td><td>&ndash;</td><td>0.5 : 0.5</td><td>0.75 : 0.25</td></tr>
+        <tr><td>KL target / mean epochs run</td><td>&ndash;</td><td>0.005 / 5.5</td><td>0.01 / 9.8</td></tr>
+        <tr class="sep"><td>Nominal success</td><td>99.0</td><td class="best">100.0</td><td>99.0</td></tr>
+        <tr><td>Train approach</td><td>82.0</td><td>84.5</td><td class="best">86.5</td></tr>
+        <tr><td>Train pre-grasp</td><td>95.0</td><td class="best">98.5</td><td class="best">98.5</td></tr>
+        <tr><td>Held-out approach</td><td>76.5</td><td class="best">84.0</td><td>81.5</td></tr>
+        <tr><td>Held-out pre-grasp</td><td>89.5</td><td class="best">99.0</td><td>93.5</td></tr>
+        <tr><td>Pareto score</td><td>89.4</td><td class="best">94.9</td><td>92.1</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="case-body">
+    <p>
+      Success rates (%) come from the same 1,000 seeded scenarios for every policy. Held-out disturbances (up to &plusmn;6&nbsp;cm and &plusmn;90&deg;) are sampled outside the training box. Both variants improve every disturbed regime while keeping nominal success. The sparse run has the best held-out results; the dense run is strongest on train-box approach pushes. Since both rewards help, the disturbance mixture and the KL-anchored updates do most of the work. Reward shaping was not required.
+    </p>
+
+    <h3>Recovery heatmaps</h3>
+    <p>Success over a 5&times;5 grid of cube displacements (3 trials per cell). The dashed box is the training range and the dotted line is the held-out shell. Most of the gains are on the outer, held-out ring.</p>
+  </div>
+
+  <figure class="fig">
+    <a href="../assets/recovery-dppo/heatmap6_approaching.webp" target="_blank" rel="noopener"><img src="../assets/recovery-dppo/heatmap6_approaching.webp" alt="Recovery heatmaps for approach disturbances" loading="lazy"></a>
+    <figcaption><b>Approach</b>, &plusmn;6&nbsp;cm: 70.7% &rarr; 86.7% (sparse, +16.0&nbsp;pp) and 81.3% (dense, +10.7&nbsp;pp).</figcaption>
+  </figure>
+  <figure class="fig">
+    <a href="../assets/recovery-dppo/heatmap6_pre_grasp.webp" target="_blank" rel="noopener"><img src="../assets/recovery-dppo/heatmap6_pre_grasp.webp" alt="Recovery heatmaps for pre-grasp disturbances" loading="lazy"></a>
+    <figcaption><b>Pre-grasp</b>, &plusmn;5&times;&plusmn;4&nbsp;cm: 90.7% &rarr; 94.7% (sparse) and 92.0% (dense).</figcaption>
+  </figure>
+
+  <div class="case-nav">
+    <span></span>
+    <span><a href="nav-sandbox.html">Testing Sandbox for Autonomous Navigation &rarr;</a></span>
+  </div>
+</main>
+
+<footer>
+</footer>
+
+</body>
+</html>
